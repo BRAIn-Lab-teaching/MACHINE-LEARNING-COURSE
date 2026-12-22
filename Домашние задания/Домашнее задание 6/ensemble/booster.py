@@ -104,6 +104,7 @@ class GradientBoostingClassifier(Booster):
             lr=lr,
             max_depth=max_depth,
             min_samples_leaf=min_samples_leaf,
+            random_state=random_state,
             **params,
         )
 
@@ -118,7 +119,7 @@ class GradientBoostingClassifier(Booster):
 
         raise NotImplementedError('Put your code here')
 
-    def _loss(self, y_true, y_pred) -> np.ndarray:
+    def _loss(self, y_true, y_pred) -> float:
         """
         Calculate average NLL
         """

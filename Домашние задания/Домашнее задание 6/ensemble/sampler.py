@@ -54,7 +54,7 @@ class ObjectSampler(BaseSampler):
 
 
 class FeatureSampler(BaseSampler):
-    def __init__(self, max_samples=1.0, bootstrap=True, random_state=None):
+    def __init__(self, max_samples=1.0, bootstrap=False, random_state=None):
         super().__init__(max_samples=max_samples, bootstrap=bootstrap, random_state=random_state)
 
     def sample(self, x, y=None):

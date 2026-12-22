@@ -40,7 +40,7 @@ class PredefinedSampler(BaseSampler):
         return X[indices], y[indices]
 
 
-class GradientBoosstingClassifierTests(TestCase):
+class GradientBoostingClassifierTests(TestCase):
     def test_common_scenario(self):
         booster = GradientBoostingClassifier(n_estimators=10)
 
@@ -118,3 +118,62 @@ class GradientBoosstingClassifierTests(TestCase):
 
         y_predict = booster.predict(X_valid)
         self.assertGreaterEqual(accuracy_score(y_predict, y_train), 0.95)
+
+
+def log_loss(y, proba):
+    proba = np.clip(proba, 1e-12, 1 - 1e-12)
+    return -np.mean(y * np.log(proba) + (1 - y) * np.log(1 - proba))
+
+
+class BoostingStepTests(TestCase):
+    def setUp(self):
+        random_state = np.random.RandomState(0)
+        self.X = random_state.random_sample((300, 2))
+        self.y = (self.X[:, 0] > self.X[:, 1]).astype(float)
+        # 10% of the labels are flipped, so the optimal weight is finite
+        self.y_noisy = np.where(random_state.random_sample(300) < 0.1, 1 - self.y, self.y)
+
+    def predict_proba(self, y, **params):
+        booster = GradientBoostingClassifier(max_features_samples=1.0, random_state=0, **params)
+        return booster.fit(self.X, y).predict_proba(self.X)
+
+    def test_gradient(self):
+        y_true = np.array([0., 1., 1., 0.])
+        y_pred = np.array([-1., 0.5, 3., 2.])
+        expected = np.array([0.26894142, -0.37754067, -0.04742587, 0.88079708])
+
+        gradient = GradientBoostingClassifier()._gradient(y_true, y_pred)
+        self.assertTrue(np.allclose(gradient, expected))
+
+    def test_loss(self):
+        y_true = np.array([0., 1., 1., 0.])
+        y_pred = np.array([-1., 0.5, 3., 2.])
+
+        loss = GradientBoostingClassifier()._loss(y_true, y_pred)
+        self.assertAlmostEqual(loss, 0.74071327, places=6)
+
+    def test_loss_decreases(self):
+        first = log_loss(self.y, self.predict_proba(self.y, n_estimators=1, lr=0.3, max_depth=2))
+        last = log_loss(self.y, self.predict_proba(self.y, n_estimators=20, lr=0.3, max_depth=2))
+        self.assertLess(last, first / 2)
+
+    def test_optimal_weight(self):
+        # with lr=1 the step of the second tree must minimize the loss along its direction
+        y = self.y_noisy
+        first, second = [self.predict_proba(y, n_estimators=n, lr=1.0, max_depth=1) for n in (1, 2)]
+        start = np.log(first / (1 - first))
+        step = np.log(second / (1 - second)) - start
+
+        loss = log_loss(y, second)
+        for scale in (0, 0.8, 1.2):
+            logits = start + scale * step
+            self.assertLess(loss, log_loss(y, 1 / (1 + np.exp(-logits))))
+
+    def test_learning_rate(self):
+        y = self.y_noisy
+        logits = []
+        for n, lr in ((1, 1.0), (2, 1.0), (2, 0.5)):
+            proba = self.predict_proba(y, n_estimators=n, lr=lr, max_depth=1)
+            logits.append(np.log(proba / (1 - proba)))
+        start, full, half = logits
+        self.assertTrue(np.allclose(half - start, 0.5 * (full - start), atol=1e-6))
