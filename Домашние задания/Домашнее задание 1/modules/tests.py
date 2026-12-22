@@ -122,6 +122,62 @@ def test_logging():
         assert len(history[key]) == 5
 
 
+def test_logging_validation():
+    X, y = create_simple_dataset()
+    X_val, y_val = X[:100], y[:100]
+    linear_model = LinearModel(
+        loss_function=LinearLoss(l2_coef=0.1),
+        batch_size=None,
+        step_alpha=1e-4,
+        step_beta=0,
+        tolerance=1e-100,
+        max_iter=5,
+    )
+    history = linear_model.fit(X, y, trace=True, X_val=X_val, y_val=y_val)
+    assert len(history['func_val']) == 5
+    npt.assert_allclose(history['func'][-1], linear_model.get_objective(X, y))
+    npt.assert_allclose(history['func_val'][-1], linear_model.get_objective(X_val, y_val))
+
+
+class RecordingLoss(LinearLoss):
+    """
+    Remembers which objects were used in each gradient computation.
+    """
+
+    def __init__(self, l2_coef):
+        super().__init__(l2_coef)
+        self.batches = []
+
+    def grad(self, X, y, w):
+        # The second column of X contains the object index
+        self.batches.append(X[:, 1].astype(int).tolist())
+        return super().grad(X, y, w)
+
+
+def test_sgd_batches():
+    num_objects, batch_size = 103, 10
+    X = np.column_stack([np.ones(num_objects), np.arange(num_objects)])
+    y = np.ones(num_objects)
+    loss_function = RecordingLoss(l2_coef=0.0)
+    linear_model = LinearModel(
+        loss_function=loss_function,
+        batch_size=batch_size,
+        step_alpha=1e-6,
+        step_beta=0,
+        tolerance=1e-100,
+        max_iter=2,
+    )
+    linear_model.fit(X, y)
+
+    batches = loss_function.batches
+    assert len(batches) == 22, 'Each epoch should have 11 batches, the last one is incomplete'
+    epochs = [sum(batches[:11], []), sum(batches[11:], [])]
+    for epoch in epochs:
+        assert sorted(epoch) == list(range(num_objects)), 'Each object should be used once per epoch'
+        assert epoch != list(range(num_objects)), 'Objects should be shuffled'
+    assert epochs[0] != epochs[1], 'Objects should be shuffled anew in each epoch'
+
+
 @pytest.mark.parametrize("step_alpha, step_beta, answer", [
     (5e-3, 0.80, 0.367),
     (1e-2, 0.99, 0.365),
